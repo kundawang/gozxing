@@ -81,6 +81,14 @@ func (this *BinaryBitmap) RotateCounterClockwise45() (*BinaryBitmap, error) {
 	return NewBinaryBitmap(this.binarizer.CreateBinarizer(newSource))
 }
 
+// Invert returns a new BinaryBitmap based on an InvertedLuminanceSource, where
+// black and white are swapped. The original BinaryBitmap and its underlying image
+// are not modified.
+func (this *BinaryBitmap) Invert() (*BinaryBitmap, error) {
+	invertedSource := this.binarizer.GetLuminanceSource().Invert()
+	return NewBinaryBitmap(this.binarizer.CreateBinarizer(invertedSource))
+}
+
 func (this *BinaryBitmap) String() string {
 	matrix, e := this.GetBlackMatrix()
 	if e != nil {

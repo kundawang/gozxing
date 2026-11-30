@@ -29,6 +29,10 @@ func (this *QRCodeReader) DecodeWithoutHints(image *gozxing.BinaryBitmap) (*gozx
 }
 
 func (this *QRCodeReader) Decode(image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
+	return gozxing.DecodeWithInversionFallback(image, hints, this.decodeInternal)
+}
+
+func (this *QRCodeReader) decodeInternal(image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
 	var decoderResult *common.DecoderResult
 	var points []gozxing.ResultPoint
 

@@ -64,6 +64,24 @@ func NewBinaryBitmapFromFile(filename string) *gozxing.BinaryBitmap {
 	return bmp
 }
 
+// NewInvertedBinaryBitmapFromFile decodes the fixed image file and returns a BinaryBitmap of its
+// pixel-by-pixel inverted image: every luminance value becomes (255 - value). The source file and
+// any previously decoded bitmap are left untouched.
+func NewInvertedBinaryBitmapFromFile(filename string) *gozxing.BinaryBitmap {
+	file, _ := os.Open(filename)
+	img, _, _ := image.Decode(file)
+	src := gozxing.NewLuminanceSourceFromImage(img)
+	bmp, _ := gozxing.NewBinaryBitmap(gozxing.NewHybridBinarizer(src.Invert()))
+	return bmp
+}
+
+// NewInvertedBinaryBitmap returns a BinaryBitmap of the pixel-by-pixel inverted image behind bmp.
+// The passed-in bitmap is not modified.
+func NewInvertedBinaryBitmap(bmp *gozxing.BinaryBitmap) *gozxing.BinaryBitmap {
+	inverted, _ := bmp.Invert()
+	return inverted
+}
+
 type testBitMatrixSource struct {
 	gozxing.LuminanceSourceBase
 	matrix *gozxing.BitMatrix
@@ -147,6 +165,127 @@ func TestFile(t testing.TB, reader gozxing.Reader, file, expectText string,
 		}
 		if !reflect.DeepEqual(m, v) {
 			t.Fatalf("TestFile(%v) metadata[%v] = %#v, wants %#v", file, k, m, v)
+		}
+	}
+}
+
+// TestInvertedFile verifies the DecodeHintType_ALSO_INVERTED behavior against the fixed image file
+// and its pixel-by-pixel inverted counterpart. It checks that:
+//   - the normal image decodes both without hints and with the inversion hint,
+//     producing the expected text, format, result points and orientation metadata;
+//   - the inverted image still fails (ReaderException) when the hint is absent, i.e. the
+//     default behavior is unchanged;
+//   - the inverted image decodes once the hint is set, returning identical text, raw bytes,
+//     format, result points and metadata as the decode of the normal image;
+//   - the passed-in bitmaps are not modified by the retries.
+func TestInvertedFile(t testing.TB, reader gozxing.Reader, file, expectText string,
+	expectFormat gozxing.BarcodeFormat) *gozxing.Result {
+	t.Helper()
+	invertHint := map[gozxing.DecodeHintType]interface{}{
+		gozxing.DecodeHintType_ALSO_INVERTED: true,
+	}
+
+	normal := NewBinaryBitmapFromFile(file)
+	normalMatrix, e := normal.GetBlackMatrix()
+	if e != nil {
+		t.Fatalf("TestInvertedFile(%v) normal GetBlackMatrix failed: %v", file, e)
+	}
+	inverted := NewInvertedBinaryBitmapFromFile(file)
+	invertedMatrix, e := inverted.GetBlackMatrix()
+	if e != nil {
+		t.Fatalf("TestInvertedFile(%v) inverted GetBlackMatrix failed: %v", file, e)
+	}
+
+	// 1. Normal image: default behavior, with and without the hint.
+	normalResult, e := reader.Decode(normal, nil)
+	if e != nil {
+		t.Fatalf("TestInvertedFile(%v) normal decode failed: %v", file, e)
+	}
+	assertExpectedResult(t, file, "normal", normalResult, expectText, expectFormat)
+	hintedNormalResult, e := reader.Decode(normal, invertHint)
+	if e != nil {
+		t.Fatalf("TestInvertedFile(%v) hinted normal decode failed: %v", file, e)
+	}
+	assertExpectedResult(t, file, "hinted normal", hintedNormalResult, expectText, expectFormat)
+
+	// 2. Inverted image without the hint: keep the original failure behavior.
+	if _, e := reader.Decode(inverted, nil); e == nil {
+		t.Fatalf("TestInvertedFile(%v) inverted image must fail without the ALSO_INVERTED hint", file)
+	} else if _, ok := e.(gozxing.ReaderException); !ok {
+		t.Fatalf("TestInvertedFile(%v) expected ReaderException without hint, got %T", file, e)
+	}
+
+	// 3. Inverted image with the hint: same content, bytes, format, points and metadata.
+	invertedResult, e := reader.Decode(inverted, invertHint)
+	if e != nil {
+		t.Fatalf("TestInvertedFile(%v) hinted inverted decode failed: %v", file, e)
+	}
+	assertExpectedResult(t, file, "inverted", invertedResult, expectText, expectFormat)
+	assertSameDecode(t, file, normalResult, invertedResult)
+
+	// 4. The retries must not mutate either bitmap.
+	assertMatrixUnchanged(t, file, "normal", normal, normalMatrix)
+	assertMatrixUnchanged(t, file, "inverted", inverted, invertedMatrix)
+
+	return invertedResult
+}
+
+func assertExpectedResult(t testing.TB, file, label string, result *gozxing.Result,
+	expectText string, expectFormat gozxing.BarcodeFormat) {
+	t.Helper()
+	if txt := result.GetText(); txt != expectText {
+		t.Fatalf("TestInvertedFile(%v) %s text = %q, wants %q", file, label, txt, expectText)
+	}
+	if format := result.GetBarcodeFormat(); format != expectFormat {
+		t.Fatalf("TestInvertedFile(%v) %s format = %v, wants %v", file, label, format, expectFormat)
+	}
+}
+
+func assertSameDecode(t testing.TB, file string, normal, inverted *gozxing.Result) {
+	t.Helper()
+	if inverted.GetText() != normal.GetText() {
+		t.Fatalf("TestInvertedFile(%v) text differs: normal=%q inverted=%q",
+			file, normal.GetText(), inverted.GetText())
+	}
+	if !reflect.DeepEqual(inverted.GetRawBytes(), normal.GetRawBytes()) {
+		t.Fatalf("TestInvertedFile(%v) raw bytes differ: normal=%v inverted=%v",
+			file, normal.GetRawBytes(), inverted.GetRawBytes())
+	}
+	if inverted.GetBarcodeFormat() != normal.GetBarcodeFormat() {
+		t.Fatalf("TestInvertedFile(%v) format differs: normal=%v inverted=%v",
+			file, normal.GetBarcodeFormat(), inverted.GetBarcodeFormat())
+	}
+	np, ip := normal.GetResultPoints(), inverted.GetResultPoints()
+	if len(np) != len(ip) {
+		t.Fatalf("TestInvertedFile(%v) result point count differs: normal=%d inverted=%d",
+			file, len(np), len(ip))
+	}
+	for i := range np {
+		if np[i].GetX() != ip[i].GetX() || np[i].GetY() != ip[i].GetY() {
+			t.Fatalf("TestInvertedFile(%v) result point %d differs: normal=(%v,%v) inverted=(%v,%v)",
+				file, i, np[i].GetX(), np[i].GetY(), ip[i].GetX(), ip[i].GetY())
+		}
+	}
+	if !reflect.DeepEqual(inverted.GetResultMetadata(), normal.GetResultMetadata()) {
+		t.Fatalf("TestInvertedFile(%v) metadata differs: normal=%v inverted=%v",
+			file, normal.GetResultMetadata(), inverted.GetResultMetadata())
+	}
+}
+
+func assertMatrixUnchanged(t testing.TB, file, label string, bmp *gozxing.BinaryBitmap, before *gozxing.BitMatrix) {
+	t.Helper()
+	after, e := bmp.GetBlackMatrix()
+	if e != nil {
+		t.Fatalf("TestInvertedFile(%v) %s re-read failed: %v", file, label, e)
+	}
+	if after.GetWidth() != before.GetWidth() || after.GetHeight() != before.GetHeight() {
+		t.Fatalf("TestInvertedFile(%v) %s bitmap dimensions changed", file, label)
+	}
+	for y := 0; y < before.GetHeight(); y++ {
+		for x := 0; x < before.GetWidth(); x++ {
+			if after.Get(x, y) != before.Get(x, y) {
+				t.Fatalf("TestInvertedFile(%v) %s bitmap modified at (%d,%d)", file, label, x, y)
+			}
 		}
 	}
 }

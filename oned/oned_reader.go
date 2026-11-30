@@ -36,6 +36,14 @@ func (this *OneDReader) DecodeWithoutHints(image *gozxing.BinaryBitmap) (*gozxin
 func (this *OneDReader) Decode(
 	image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
 
+	return gozxing.DecodeWithInversionFallback(image, hints, this.decodeWithRotation)
+}
+
+// decodeWithRotation contains the original Decode behavior: a single decode pass on the given
+// image, followed by a rotated retry when TRY_HARDER is set and rotation is supported.
+func (this *OneDReader) decodeWithRotation(
+	image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
+
 	result, e := this.doDecode(image, hints)
 	if e == nil {
 		return result, nil

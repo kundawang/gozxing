@@ -30,6 +30,10 @@ func (r *AztecReader) DecodeWithoutHints(image *gozxing.BinaryBitmap) (*gozxing.
 // @throws FormatException if a Data Matrix code cannot be decoded
 //
 func (r *AztecReader) Decode(image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
+	return gozxing.DecodeWithInversionFallback(image, hints, r.decodeInternal)
+}
+
+func (r *AztecReader) decodeInternal(image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
 
 	var notFoundException error
 	var formatException error

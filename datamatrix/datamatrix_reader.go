@@ -35,6 +35,10 @@ func (r *DataMatrixReader) DecodeWithoutHints(image *gozxing.BinaryBitmap) (*goz
 // @throws ChecksumException if error correction fails
 //
 func (r *DataMatrixReader) Decode(image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
+	return gozxing.DecodeWithInversionFallback(image, hints, r.decodeInternal)
+}
+
+func (r *DataMatrixReader) decodeInternal(image *gozxing.BinaryBitmap, hints map[gozxing.DecodeHintType]interface{}) (*gozxing.Result, error) {
 	var decoderResult *common.DecoderResult
 	var points []gozxing.ResultPoint
 	if _, ok := hints[gozxing.DecodeHintType_PURE_BARCODE]; ok {
